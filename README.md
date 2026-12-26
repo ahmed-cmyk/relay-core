@@ -1,58 +1,77 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+RelayCore — Event-Driven Webhook & Payment Relay Engine
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
 
-## About Laravel
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+A fault-tolerant, multi-tenant webhook ingestion and outbound delivery engine built in Laravel. Designed to ingest high-throughput payment events, guarantee idempotent processing under concurrent load, and reliably relay payloads to tenant endpoints with exponential backoff and dead-letter recovery.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+Why This Exists
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+In distributed payment systems, networks drop, webhooks arrive out of order, and third-party providers retry requests aggressively. Blindly processing incoming HTTP requests leads to duplicate charges, race conditions, and lost events.
+RelayCore acts as a resilient buffer between payment providers (e.g., Stripe, LemonSqueezy) and downstream tenant services, enforcing strict delivery and consistency guarantees.
 
-## Learning Laravel
+System Architecture
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+Show Code
+Download diagram SVG
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+Core Architectural Invariants
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+1. Strict Idempotency: An incoming event with a given (tenant_id, idempotency_key) pair is never processed more than once—enforced via Redis atomic locks (Cache::lock) at the edge and a composite UNIQUE constraint at the database layer.
+2. Fast Acknowledgment (< 50ms): The ingestion endpoint validates cryptographic signatures, persists the raw immutable payload, dispatches a queued job, and returns 202 Accepted without blocking on downstream network I/O.
+3. At-Least-Once Outbound Delivery: Transient 5xx or timeout responses from tenant URLs trigger automated retries with jittered exponential backoff (1m → 5m → 30m → 2h) before moving payloads to a Dead-Letter Queue (DLQ) for manual replay.
 
-## Agentic Development
+Tech Stack & Design Patterns
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+• Framework: Laravel 11+ (PHP 8.3+)
+• Queue & Concurrency: Redis + Laravel Horizon
+• Architecture: Domain-oriented structure using single-responsibility Actions, immutable DTOs, and Domain Events (zero business logic in controllers).
+• Static Analysis & Testing: Pest PHP (Feature, Unit, and Architecture tests) + Larastan (Level 8).
 
-```bash
-composer require laravel/boost --dev
+Quick Start (60-Second Setup)
 
-php artisan boost:install
-```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Prerequisites
 
-## Contributing
+• Docker & Docker Compose (or PHP 8.3+, Composer, and Redis locally)
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+Local Installation
 
-## Code of Conduct
+bash
+# 1. Clone the repository
+git clone https://github.com/ahmed-cmyk/relay-core.git
+cd relay-core
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+# 2. Run the one-command setup (copies .env, installs dependencies, runs migrations)
+composer setup
 
-## Security Vulnerabilities
+# 3. Start the application, queue workers, and scheduler
+php artisan serve
+php artisan horizon
+Use code with caution.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Simulating a Payment Webhook
 
-## License
+You can test idempotent ingestion and retry behavior locally using the built-in artisan simulator:
+bash
+# Simulates 5 concurrent duplicate webhook deliveries for the same payment event
+php artisan relay:simulate-webhook --tenant=acme --event=payment.succeeded --duplicates=5
+Use code with caution.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Testing & Quality Gates
+
+Every pull request is gated by GitHub Actions running Pest and Larastan:
+bash
+# Run Pest feature, unit, and architectural boundary tests
+./vendor/bin/pest
+
+# Run Larastan static analysis (Level 8)
+./vendor/bin/phpstan analyse
+Use code with caution.
+
+Enforced Architecture Rules
+
+Pest architecture tests automatically fail the build if:
+• Controllers directly query Eloquent models instead of delegating to Actions.
+• DTOs are mutable or lack strict property typing.
+• dd(), dump(), or ray() debug calls remain in the codebase.
+
