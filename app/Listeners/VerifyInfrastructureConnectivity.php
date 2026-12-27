@@ -7,8 +7,9 @@ namespace App\Listeners;
 use Illuminate\Foundation\Events\DiagnosingHealth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use RuntimeException;
+
+use function uniqid;
 
 class VerifyInfrastructureConnectivity
 {
@@ -20,10 +21,13 @@ class VerifyInfrastructureConnectivity
         DB::getPdo();
         DB::select('SELECT 1');
 
-        $key = 'probeـhealth_'.Str::random(8);
+        $key = 'probeـhealth_'.uniqid();
         Cache::put($key, true, 5);
+        $retrieved = Cache::pull($key);
+        Cache::forget($key);
+
         throw_unless(
-            Cache::pull($key) === true,
+            $retrieved === true,
             RuntimeException::class,
             'Cache unreachable'
         );
