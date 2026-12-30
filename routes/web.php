@@ -6,6 +6,10 @@ use Illuminate\Foundation\Events\DiagnosingHealth;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 
+Route::get('/', function () {
+    return response('OK', 200);
+});
+
 Route::get('/up', function () {
     Event::dispatch(new DiagnosingHealth);
 
